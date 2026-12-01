@@ -88,8 +88,11 @@ def mostrar_registro() -> None:
     st.sidebar.header("Registrar conexion")
     st.sidebar.caption("Si la conexion ya existe, se actualiza su peso.")
     with st.sidebar.form("formulario_registro", clear_on_submit=True):
-        origen = st.text_input("Nodo origen")
-        destino = st.text_input("Nodo destino")
+        # placeholder: texto gris de ejemplo dentro del campo vacio
+        origen = st.text_input("Nodo origen", placeholder="Solo letras, "
+                               "ej. Plaza del Sol")
+        destino = st.text_input("Nodo destino", placeholder="Solo letras, "
+                                "ej. Minerva")
         # min_value impide escribir pesos negativos o cero
         peso = st.number_input("Peso (minutos)", min_value=0.5,
                                value=1.0, step=0.5)

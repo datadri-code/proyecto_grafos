@@ -92,6 +92,14 @@ def convertir_peso(texto: str) -> float:
     return peso
 
 
+def contiene_numeros(texto: str) -> bool:
+    """Regresa True si el texto tiene al menos un digito (0-9)."""
+    for caracter in texto:
+        if caracter.isdigit():
+            return True
+    return False
+
+
 def limpiar_y_validar(
     origen: str, destino: str, peso: float
 ) -> Tuple[str, str, float]:
@@ -103,6 +111,8 @@ def limpiar_y_validar(
     destino = destino.strip()
     if origen == "" or destino == "":
         raise ValueError("el origen y el destino no pueden quedar vacios")
+    if contiene_numeros(origen) or contiene_numeros(destino):
+        raise ValueError("los nombres de los nodos no pueden llevar numeros")
     if origen == destino:
         raise ValueError("el origen y el destino deben ser distintos")
     if peso <= 0:
