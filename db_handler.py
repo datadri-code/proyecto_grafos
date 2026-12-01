@@ -6,13 +6,18 @@
 
 import sqlite3
 from contextlib import closing
-from typing import List, Tuple
+from typing import List, Optional, Tuple
 
 import pandas as pd
 
 ARCHIVO_BD: str = "nodos.db"
 ARCHIVO_CSV: str = "nodos.csv"
 ENCABEZADOS: List[str] = ["Origen", "Destino", "Peso"]
+
+# Posibles resultados al guardar una conexion
+AGREGADA: str = "agregada"
+ACTUALIZADA: str = "actualizada"
+SIN_CAMBIOS: str = "sin_cambios"
 
 # Otros nombres para las excepciones de sqlite3. Asi app.py puede
 # atrapar errores especificos de la base de datos sin importar sqlite3.
@@ -117,22 +122,28 @@ def obtener_o_crear_nodo(cursor: sqlite3.Cursor, nombre: str) -> int:
     return cursor.lastrowid
 
 
-def existe_en_sentido_contrario(
-    cursor: sqlite3.Cursor, id_origen: int, id_destino: int
-) -> bool:
-    """Revisa si ya esta guardada la conexion destino -> origen."""
+def buscar_conexion(
+    cursor: sqlite3.Cursor, id_a: int, id_b: int
+) -> Optional[Tuple[int, float]]:
+    """Busca la conexion entre dos nodos en CUALQUIER sentido.
+
+    El grafo es no dirigido: A-B y B-A son la misma conexion.
+    Regresa (id_conexion, peso_guardado) o None si no existe.
+    """
     cursor.execute(
-        "SELECT 1 FROM conexiones WHERE id_origen = ? AND id_destino = ?;",
-        (id_destino, id_origen),
+        "SELECT id_conexion, peso FROM conexiones "
+        "WHERE (id_origen = ? AND id_destino = ?) "
+        "OR (id_origen = ? AND id_destino = ?);",
+        (id_a, id_b, id_b, id_a),
     )
-    return cursor.fetchone() is not None
+    return cursor.fetchone()
 
 
-def insertar_conexion(origen: str, destino: str, peso: float) -> None:
-    """Valida y guarda una conexion nueva en la base de datos.
+def guardar_conexion(origen: str, destino: str, peso: float) -> str:
+    """Agrega una conexion nueva o actualiza el peso si ya existia.
 
-    Lanza ValueError si un dato es invalido y sqlite3.IntegrityError
-    si la conexion ya estaba registrada.
+    Regresa AGREGADA, ACTUALIZADA o SIN_CAMBIOS (si el peso es el mismo).
+    Lanza ValueError si un dato es invalido.
     """
     origen, destino, peso = limpiar_y_validar(origen, destino, peso)
 
@@ -143,18 +154,29 @@ def insertar_conexion(origen: str, destino: str, peso: float) -> None:
             cursor = conexion.cursor()
             id_origen = obtener_o_crear_nodo(cursor, origen)
             id_destino = obtener_o_crear_nodo(cursor, destino)
-            # El grafo es no dirigido: A-B y B-A son la misma conexion.
-            # UNIQUE solo detecta A-B repetida, por eso se revisa B-A aqui.
-            if existe_en_sentido_contrario(cursor, id_origen, id_destino):
-                raise ValueError(
-                    f"ya existe la conexion {destino} <-> {origen}"
+
+            # Control de duplicados: primero se busca en ambos sentidos
+            existente = buscar_conexion(cursor, id_origen, id_destino)
+
+            if existente is None:
+                # Marcadores ?: los valores nunca se pegan en el texto SQL
+                cursor.execute(
+                    "INSERT INTO conexiones (id_origen, id_destino, peso) "
+                    "VALUES (?, ?, ?);",
+                    (id_origen, id_destino, peso),
                 )
-            # Marcadores ?: los valores nunca se pegan dentro del texto SQL
+                return AGREGADA
+
+            id_conexion, peso_guardado = existente
+            if peso_guardado == peso:
+                return SIN_CAMBIOS
+
+            # Ya existia con otro peso: se actualiza la MISMA fila
             cursor.execute(
-                "INSERT INTO conexiones (id_origen, id_destino, peso) "
-                "VALUES (?, ?, ?);",
-                (id_origen, id_destino, peso),
+                "UPDATE conexiones SET peso = ? WHERE id_conexion = ?;",
+                (peso, id_conexion),
             )
+            return ACTUALIZADA
 
 
 def leer_conexiones() -> List[Tuple[str, str, float]]:
@@ -194,9 +216,10 @@ def tabla_nodos() -> pd.DataFrame:
 def migrar_desde_csv(ruta: str = ARCHIVO_CSV) -> Tuple[int, List[str]]:
     """Copia a SQLite las conexiones del nodos.csv del Proyecto 3.
 
-    Regresa (conexiones_agregadas, avisos). Las filas malas o repetidas
-    se omiten sin detener la migracion. Lanza FileNotFoundError si no
-    existe el archivo y KeyError si le falta alguna columna.
+    Regresa (conexiones_agregadas, avisos). Las filas malas se omiten
+    sin detener la migracion y las repetidas con otro peso se actualizan.
+    Lanza FileNotFoundError si no existe el archivo y KeyError si le
+    falta alguna columna.
     """
     try:
         # dtype=str y keep_default_na=False: todo se lee como texto
@@ -218,12 +241,19 @@ def migrar_desde_csv(ruta: str = ARCHIVO_CSV) -> Tuple[int, List[str]]:
         numero_fila += 1
         try:
             peso = convertir_peso(fila["Peso"])
-            insertar_conexion(fila["Origen"], fila["Destino"], peso)
+            resultado = guardar_conexion(fila["Origen"], fila["Destino"],
+                                         peso)
         except ValueError as error:
             avisos.append(f"Fila {numero_fila} omitida: {error}.")
         except sqlite3.IntegrityError:
+            # Respaldo: la regla UNIQUE de la tabla detecto un duplicado
             avisos.append(f"Fila {numero_fila} omitida: ya estaba guardada.")
         else:
             # Solo se ejecuta si la fila no tuvo ningun error
-            agregadas += 1
+            if resultado == AGREGADA:
+                agregadas += 1
+            elif resultado == ACTUALIZADA:
+                avisos.append(f"Fila {numero_fila}: se actualizo el peso.")
+            else:
+                avisos.append(f"Fila {numero_fila}: ya estaba guardada.")
     return agregadas, avisos

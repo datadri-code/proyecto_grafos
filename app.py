@@ -58,10 +58,12 @@ def inicializar_estado() -> None:
 
 
 def registrar_conexion(origen: str, destino: str, peso: float) -> None:
-    """Guarda la conexion en la BD y sincroniza la memoria."""
+    """Guarda o actualiza la conexion en la BD y sincroniza la memoria."""
     try:
-        db_handler.insertar_conexion(origen, destino, peso)
-        sincronizar_memoria()
+        resultado = db_handler.guardar_conexion(origen, destino, peso)
+        # Solo se vuelve a leer la BD si de verdad cambio algo
+        if resultado != db_handler.SIN_CAMBIOS:
+            sincronizar_memoria()
     except ValueError as error:
         st.sidebar.error(f"Dato invalido: {error}.")
     except db_handler.ErrorIntegridad:
@@ -70,13 +72,21 @@ def registrar_conexion(origen: str, destino: str, peso: float) -> None:
         st.sidebar.error("No se pudo guardar: la base de datos esta "
                          "bloqueada (¿esta abierta en DBeaver?).")
     else:
-        st.sidebar.success(f"Guardada: {origen.strip()} <-> "
-                           f"{destino.strip()} ({peso})")
+        tramo = f"{origen.strip()} <-> {destino.strip()}"
+        if resultado == db_handler.AGREGADA:
+            st.sidebar.success(f"Guardada: {tramo} ({peso:g} min)")
+        elif resultado == db_handler.ACTUALIZADA:
+            st.sidebar.success(f"Peso actualizado: {tramo} ahora es "
+                               f"{peso:g} min")
+        else:
+            st.sidebar.info(f"{tramo} ya tenia {peso:g} min. "
+                            "No se hizo ningun cambio.")
 
 
 def mostrar_registro() -> None:
     """Barra lateral con los campos para agregar una conexion."""
     st.sidebar.header("Registrar conexion")
+    st.sidebar.caption("Si la conexion ya existe, se actualiza su peso.")
     with st.sidebar.form("formulario_registro", clear_on_submit=True):
         origen = st.text_input("Nodo origen")
         destino = st.text_input("Nodo destino")
