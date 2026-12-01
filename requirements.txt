@@ -1,0 +1,11 @@
+# Librerias externas del proyecto (sqlite3 ya viene incluido en Python)
+# Antes de entregar, revisa tus versiones con: pip show streamlit pandas flake8
+
+# Crea la interfaz web: barra lateral, formularios, selectores y tablas
+streamlit==1.67.0
+
+# Convierte las consultas SQL en tablas (DataFrame) y lee el nodos.csv viejo
+pandas==3.0.5
+
+# Revisa que el codigo cumpla con el estilo PEP 8
+flake8==7.4.1
