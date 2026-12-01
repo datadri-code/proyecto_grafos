@@ -4,8 +4,10 @@
 # Fecha: 30/11/2026
 # Descripcion: App en Streamlit que guarda en SQLite y calcula con Dijkstra.
 
-from typing import List, Tuple
+from typing import Dict, List, Tuple
 
+import matplotlib.pyplot as plt
+import networkx as nx
 import streamlit as st
 
 import db_handler
@@ -30,6 +32,8 @@ def sincronizar_memoria() -> None:
     st.session_state.grafo = construir_grafo(conexiones)
     st.session_state.tabla_conexiones = db_handler.tabla_conexiones()
     st.session_state.tabla_nodos = db_handler.tabla_nodos()
+    # Si la red cambio, la ruta resaltada en el mapa ya no es valida
+    st.session_state.ruta = []
 
 
 def inicializar_estado() -> None:
@@ -111,9 +115,12 @@ def calcular_y_mostrar_ruta(grafo: Grafo, origen: str, destino: str) -> None:
 
     distancia, ruta = grafo.dijkstra(origen, destino)
     if distancia is None or ruta is None:
+        st.session_state.ruta = []
         st.warning(f"No existe un camino entre {origen} y {destino}.")
         return
 
+    # Se guarda la ruta para resaltarla en el mapa de la red
+    st.session_state.ruta = ruta
     st.success("Ruta: " + " -> ".join(ruta))
     columna_costo, columna_paradas = st.columns(2)
     columna_costo.metric("Costo total", f"{distancia:g} min")
@@ -139,6 +146,71 @@ def mostrar_calculo_ruta() -> None:
 
     if st.button("Calcular ruta", type="primary"):
         calcular_y_mostrar_ruta(grafo, origen, destino)
+
+
+def convertir_a_networkx(grafo: Grafo) -> nx.Graph:
+    """Copia los nodos y conexiones de nuestro Grafo a uno de networkx.
+
+    networkx solo se usa para DIBUJAR; Dijkstra sigue siendo el nuestro.
+    """
+    grafo_nx = nx.Graph()  # Graph = no dirigido, igual que nuestro grafo
+    for nombre, nodo in grafo.nodos.items():
+        grafo_nx.add_node(nombre)
+        for vecino, peso in nodo.vecinos.items():
+            grafo_nx.add_edge(nombre, vecino, peso=peso)
+    return grafo_nx
+
+
+def dibujar_grafo(grafo: Grafo, ruta: List[str]) -> plt.Figure:
+    """Dibuja la red y pinta de rojo los nodos y tramos de la ruta."""
+    grafo_nx = convertir_a_networkx(grafo)
+    # seed fija: los nodos salen siempre en la misma posicion
+    posiciones = nx.spring_layout(grafo_nx, seed=7)
+
+    # Tramos de la ruta como pares: [A, B, C] -> [(A, B), (B, C)]
+    tramos_ruta: List[Tuple[str, str]] = []
+    for i in range(len(ruta) - 1):
+        tramos_ruta.append((ruta[i], ruta[i + 1]))
+
+    colores: List[str] = []
+    for nombre in grafo_nx.nodes:
+        if nombre in ruta:
+            colores.append("tomato")
+        else:
+            colores.append("skyblue")
+
+    etiquetas_peso: Dict[Tuple[str, str], str] = {}
+    for origen, destino, datos in grafo_nx.edges(data=True):
+        etiquetas_peso[(origen, destino)] = f"{datos['peso']:g}"
+
+    figura, eje = plt.subplots(figsize=(9, 5))
+    nx.draw_networkx_nodes(grafo_nx, posiciones, node_color=colores,
+                           node_size=1800, ax=eje)
+    nx.draw_networkx_labels(grafo_nx, posiciones, font_size=8, ax=eje)
+    nx.draw_networkx_edges(grafo_nx, posiciones, edge_color="gray", ax=eje)
+    nx.draw_networkx_edges(grafo_nx, posiciones, edgelist=tramos_ruta,
+                           edge_color="red", width=3, ax=eje)
+    nx.draw_networkx_edge_labels(grafo_nx, posiciones,
+                                 edge_labels=etiquetas_peso, font_size=8,
+                                 ax=eje)
+    eje.axis("off")  # oculta el marco y los ejes X/Y
+    return figura
+
+
+def mostrar_grafo() -> None:
+    """Muestra el mapa de la red con la ultima ruta calculada."""
+    st.header("Mapa de la red")
+    grafo: Grafo = st.session_state.grafo
+    if len(grafo.nodos) == 0:
+        return
+
+    ruta: List[str] = st.session_state.ruta
+    figura = dibujar_grafo(grafo, ruta)
+    st.pyplot(figura)
+    plt.close(figura)  # libera la memoria de la figura
+    if len(ruta) > 0:
+        st.caption("En rojo: ultima ruta calculada (" +
+                   " -> ".join(ruta) + ").")
 
 
 def mostrar_migracion() -> None:
@@ -174,6 +246,8 @@ def main() -> None:
     mostrar_migracion()
     mostrar_red()
     mostrar_calculo_ruta()
+    # El mapa va al final para que ya incluya la ruta recien calculada
+    mostrar_grafo()
 
 
 if __name__ == "__main__":

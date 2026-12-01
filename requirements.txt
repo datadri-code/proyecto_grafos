@@ -2,10 +2,19 @@
 # Antes de entregar, revisa tus versiones con: pip show streamlit pandas flake8
 
 # Crea la interfaz web: barra lateral, formularios, selectores y tablas
-streamlit==1.67.0
+streamlit==1.65.0
 
 # Convierte las consultas SQL en tablas (DataFrame) y lee el nodos.csv viejo
-pandas==3.0.5
+pandas==2.3.3
 
 # Revisa que el codigo cumpla con el estilo PEP 8
 flake8==7.4.1
+
+#Principal lenguaje de programación del proyecto
+python==3.10.12
+
+# Convierte nuestro grafo a un formato que se puede dibujar como mapa
+networkx==3.4.2
+
+# Dibuja el mapa de la red (networkx lo usa para crear la imagen)
+matplotlib==3.10.9
